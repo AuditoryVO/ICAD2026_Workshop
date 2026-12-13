@@ -1,0 +1,1417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>SoniAladin</title>
+    <script type="text/javascript" src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.js" charset="utf-8"></script>
+    <style>
+        body { margin: 0; background: #111; color: #eee; font-family: sans-serif; overflow: hidden; width: 100vw; height: 100vh; display: flex; flex-direction: column; touch-action: manipulation; }
+        
+        #controls { display: flex; gap: 15px; padding: 8px 15px; background: rgba(34, 34, 34, 0.9); width: 100%; box-sizing: border-box; align-items: center; justify-content: center; border-bottom: 2px solid #444; z-index: 10; flex-wrap: wrap; }
+        input { padding: 5px 8px; background: #333; color: #fff; border: 1px solid #aa00ff; border-radius: 4px; }
+        
+        #action-buttons { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+        #action-buttons button { background: #333; color: #fff; border: 1px solid #aa00ff; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
+        #action-buttons button:hover { background: #a200ff; }
+        #voice-control-btn.active { background: #a200ff; border-color: #d175ff; }
+        #continue-gallery-btn { display: none; background: #5a0099; border-color: #d175ff; font-weight: bold; }
+
+        #map-container { position: relative; width: 100vw; flex-grow: 1; overflow: hidden; }
+        #aladin-lite-div { width: 100%; height: 100%; }
+        
+        #scan-line { position: absolute; left: 0px; top: 0px; width: 2px; height: 100vh; background-color: rgba(140, 0, 255, 0.7); box-shadow: 0 0 4px rgb(140, 0, 255); pointer-events: none; display: none; z-index: 5; }
+        #status { font-weight: bold; color: #a200ff; margin: 0 10px; font-size: 0.9rem; }
+
+        /* Welcome Screen Overlay */
+        #welcome-screen { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(17, 17, 17, 0.85); z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 20px; box-sizing: border-box; overflow-y: auto; }
+        #welcome-screen h1 { color: #a200ff; margin-bottom: 5px; font-size: 2rem; }
+        #welcome-screen p.subtitle { color: #aaa; margin-bottom: 20px; font-size: 1rem; }
+        
+        #play-audio-btn { background: #333; color: #fff; border: 1px solid #ae00ff; padding: 8px 16px; border-radius: 4px; margin-bottom: 20px; cursor: pointer; font-size: 0.9rem; }
+        #play-audio-btn:hover { background: #aa00ff; }
+
+        .controls-box { background: #222; border: 1px solid #444; padding: 20px; border-radius: 8px; margin-bottom: 25px; max-width: 600px; text-align: left; font-size: 0.9rem; line-height: 1.6; }
+        .controls-box ul { margin: 0; padding-left: 20px; }
+        .controls-box li { margin-bottom: 6px; }
+        
+        #start-prompt { cursor: pointer; font-family: inherit; font-size: 1.2rem; color: #fff; font-weight: bold; background: rgba(166, 0, 255, 0.2); border: 2px solid #a200ff; padding: 12px 24px; border-radius: 6px; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { opacity: 0.8; } 50% { opacity: 1; transform: scale(1.02); } 100% { opacity: 0.8; } }
+    </style>
+</head>
+<body>
+
+    <!-- Welcome Screen Overlay -->
+    <div id="welcome-screen">
+        <h1>SoniAladin - Gallery reel</h1>
+        <p class="subtitle" id="ui-subtitle">Exploring Aladin Sky Atlas through sound</p>
+        
+        <button id="play-audio-btn" aria-label="Play Audio Instructions">Play Audio Instructions</button>
+
+        <div class="controls-box">
+            <strong id="ui-controlsSummary">Key Controls Summary:</strong>
+            <ul>
+                <li id="ui-ctrlModes"><strong>Three Modes:</strong> Interactive (Default), Horizontal and Vertical</li>
+                <li id="ui-ctrlDouble"><strong>Double Tap / Click:</strong> Identify object on SIMBAD</li>
+                <li id="ui-ctrlUp"><strong>Up Arrow:</strong> Explore the object in SIMBAD</li>
+                <li id="ui-ctrlZoom"><strong>+ / - Keys:</strong> ALADIN Zoom in or Zoom out</li>
+                <li id="ui-ctrlThresh"><strong>SHIFT + (+ / -):</strong> Increase or reduce violin's threshold</li>
+                <li id="ui-ctrlVoice"><strong>Simplified Voice Control:</strong> Say "start", "pause", "stop", "horizontal", "vertical", or "interactive"</li>
+                <li id="ui-ctrlRight"><strong>Right Arrow:</strong> Start or continue right/down exploration</li>
+                <li id="ui-ctrlLeft"><strong>Left Arrow:</strong> Change direction. Start or continue left/up exploration</li>
+                <li id="ui-ctrlDown"><strong>Down Arrow (Press / Double):</strong> Pause or Stop & Reset</li>
+            </ul>
+        </div>
+        <button id="start-prompt" aria-label="Start SoniAladin">Click here or press spacebar to start SoniAladin</button>
+    </div>
+
+    <div id="controls">
+        <div>
+            <label id="ui-targetLabel" for="targetInput">Target: </label>
+            <input type="text" id="targetInput" placeholder="Type the name of an object" aria-label="Search target object">
+        </div>
+        <div id="action-buttons">
+            <button id="continue-gallery-btn" onclick="continueGalleryReel()" aria-label="Continue gallery">Continue gallery</button>
+            <button id="voice-control-btn" onclick="toggleVoiceControl()" aria-label="Toggle Voice Control">Voice: OFF</button>
+            <button id="mode-toggle-btn" onclick="toggleMode()" aria-label="Toggle Exploration Mode">Mode: Interactive</button>
+            <button id="btn-start" onclick="handleTouchStart()" aria-label="Play Sonification" style="display: none;">Play</button>
+            <button id="btn-pause" onclick="pauseSonification()" aria-label="Pause Sonification" style="display: none;">Pause</button>
+            <button id="btn-stop" onclick="stopAndResetSonification(true)" aria-label="Stop Sonification" style="display: none;">Stop</button>
+        </div>
+        <div id="status" role="status" aria-live="polite" aria-atomic="true">Status: Waiting to start...</div>
+    </div>
+
+    <div id="map-container">
+        <div id="aladin-lite-div"></div>
+        <div id="scan-line"></div>
+    </div>
+
+    <script>
+        // --- Internationalization (i18n) Logic ---
+        const i18n = {
+            en: {
+                welcomeAudio: "Welcome to SoniAladin. Exploring Aladin Sky Atlas through sound. Interactive mode is active by default. Move your cursor or finger across the screen to hear objects instantly.",
+                started: "Exploring",
+                readyStatus: "Status: Ready. Interactive mode active by default.",
+                continuing: "Continuing Sonification",
+                starting: "Starting SoniAladin",
+                voiceOnStatus: "Voice control activated. Say horizontal, vertical or interactive and play, pause or stop.",
+                voiceOffStatus: "Voice control deactivated",
+                slowingDown: "Slowing down",
+                defaultSpeed: "Default speed",
+                speedingUp: "Speeding up",
+                minSpeed: "minimum speed",
+                maxSpeed: "maximum speed",
+                thresholdInc: "Threshold increased to",
+                thresholdDec: "Threshold decreased to",
+                zoomIn: "Zoom in",
+                zoomOut: "Zoom out",
+                rightExploration: "right-wise",
+                leftExploration: "left-wise",
+                downExploration: "down-wise",
+                topExploration: "top-wise",
+                interactiveActive: "Interactive mode active. Move cursor or touch screen over image.",
+                objectNotFound: "This object was not found on Simbad",
+                exploringSimbad: "Exploring",
+                inSimbad: "in simbad",
+                oneThird: "One third",
+                twoThirds: "Two thirds",
+                finished: "Sonification finished",
+                paused: "Sonification paused",
+                stopped: "Sonification stopped",
+                heard: "Heard",
+                speedStr: "Speed",
+                statusStr: "Status",
+                switchedToHoriz: "Switched to horizontal mode",
+                switchedToVert: "Switched to vertical mode",
+                switchedToInter: "Switched to interactive mode",
+                subtitle: "Exploring Aladin Sky Atlas through sound",
+                playAudioBtn: "Play Audio Instructions",
+                controlsSummary: "Key Controls Summary:",
+                ctrlModes: "<strong>Three Modes:</strong> Interactive (default), Horizontal and Vertical",
+                ctrlDouble: "<strong>Double Tap / Click:</strong> Identify object on SIMBAD",
+                ctrlInteractive: "<strong>Interactive Mode:</strong> Move cursor or touch screen to hear objects instantly",
+                ctrlVoice: "<strong>Simplified Voice Control:</strong> Say 'start', 'pause', 'stop', 'horizontal', 'vertical', or 'interactive'",
+                ctrlVoiceUnsupported: "<strong>Simplified Voice Control:</strong> Not supported in your current browser",
+                ctrlRight: "<strong>Right Arrow:</strong> Start or continue right/down exploration",
+                ctrlLeft: "<strong>Left Arrow:</strong> Change direction. Start or continue left/up exploration",
+                ctrlDown: "<strong>Down Arrow (Press / Double):</strong> Pause or Stop & Reset",
+                ctrlUp: "<strong>Up Arrow:</strong> Explore the object in SIMBAD",
+                ctrlZoom: "<strong>+ / - Keys:</strong> ALADIN Zoom in or Zoom out",
+                ctrlThresh: "<strong>SHIFT + (+ / -):</strong> Increase or reduce violin's threshold",
+                startPrompt: "Click here or touch to start SoniAladin",
+                targetLabel: "Target: ",
+                targetPlaceholder: "Type the name of an object",
+                btnVoiceOff: "Voice: OFF",
+                btnVoiceOn: "Voice: ON",
+                btnModeHoriz: "Mode: Horizontal",
+                btnModeVert: "Mode: Vertical",
+                btnModeInter: "Mode: Interactive",
+                btnPlay: "Play",
+                btnPause: "Pause",
+                btnStop: "Stop",
+                btnContinueGallery: "Continue gallery",
+                statusWaiting: "Status: Interactive mode active. Move cursor or touch image.",
+                navigatedTo: "Navigated to",
+                galleryStoppedMsg: "Gallery reel stopped, you can now interactively explore the object. Press 'Continue gallery' to continue with the next example",
+                galleryCompleted: "Gallery reel completed, you can continue exploring with SoniAladin"
+            },
+            es: {
+                welcomeAudio: "Bienvenido a SoniAladin. Explorando el Atlas Celeste Aladin a través del sonido. Modo interactivo activo por defecto. Mueve tu cursor o dedo sobre la pantalla para escuchar objetos al instante.",
+                started: "Explorando",
+                readyStatus: "Estado: Listo. Modo interactivo activo por defecto.",
+                continuing: "Continuando sonificación",
+                starting: "Iniciando SoniAladin",
+                voiceOnStatus: "Control por voz activado. Di horizontal, vertical o interactivo y reproducir, pausar o detener.",
+                voiceOffStatus: "Control por voz desactivado",
+                slowingDown: "Reduciendo velocidad",
+                defaultSpeed: "Velocidad por defecto",
+                speedingUp: "Aumentando velocidad",
+                minSpeed: "velocidad mínima",
+                maxSpeed: "velocidad máxima",
+                thresholdInc: "Umbral aumentado a",
+                thresholdDec: "Umbral reducido a",
+                zoomIn: "Acercar",
+                zoomOut: "Alejar",
+                rightExploration: "hacia la derecha",
+                leftExploration: "hacia la izquierda",
+                downExploration: "hacia abajo",
+                topExploration: "hacia arriba",
+                interactiveActive: "Modo interactivo activo. Mueve el cursor o toca la pantalla.",
+                objectNotFound: "Este objeto no se ha encontrado en Simbad",
+                exploringSimbad: "Explorando",
+                inSimbad: "en simbad",
+                oneThird: "Un tercio",
+                twoThirds: "Dos tercios",
+                finished: "Sonificación terminada",
+                paused: "Sonificación pausada",
+                stopped: "Sonificación detenida",
+                heard: "Escuchado",
+                speedStr: "Velocidad",
+                statusStr: "Estado",
+                switchedToHoriz: "Cambiado a modo horizontal",
+                switchedToVert: "Cambiado a modo vertical",
+                switchedToInter: "Cambiado a modo interactivo",
+                subtitle: "Explorando el Atlas Celeste Aladin a través del sonido",
+                playAudioBtn: "Reproducir Instrucciones de Audio",
+                controlsSummary: "Resumen de Controles:",
+                ctrlModes: "<strong>Tres Modes:</strong> Horizontal, Vertical e Interactivo (Por defecto)",
+                ctrlDouble: "<strong>Doble Toque / Clic:</strong> Identificar objeto en SIMBAD",
+                ctrlInteractive: "<strong>Modo Interactivo:</strong> Mueve el cursor o toca la pantalla para escuchar objetos al instante",
+                ctrlVoice: "<strong>Control por Voz:</strong> Di 'iniciar', 'pausar', 'detener', 'horizontal', 'vertical' o 'interactivo'",
+                ctrlVoiceUnsupported: "<strong>Control por Voz:</strong> No compatible en tu navegador actual",
+                ctrlRight: "<strong>Flecha Derecha:</strong> Iniciar o continuar exploración derecha/abajo",
+                ctrlLeft: "<strong>Flecha Izquierda:</strong> Iniciar o continuar exploración izquierda/arriba",
+                ctrlDown: "<strong>Flecha Abajo:</strong> Pausar o Detener y Reiniciar",
+                ctrlUp: "<strong>Flecha Arriba:</strong> Explorar el objeto en SIMBAD",
+                ctrlZoom: "<strong>Teclas + / -:</strong> Acercar o alejar ALADIN",
+                ctrlThresh: "<strong>MAYÚS + (+ / -):</strong> Ajustar umbral",
+                startPrompt: "Haz clic aquí o toca la pantalla para iniciar",
+                targetLabel: "Objetivo: ",
+                targetPlaceholder: "Escribe el nombre de un objeto",
+                btnVoiceOff: "Voz: DESACT.",
+                btnVoiceOn: "Voz: ACTIVA",
+                btnModeHoriz: "Modo: Horizontal",
+                btnModeVert: "Modo: Vertical",
+                btnModeInter: "Modo: Interactivo",
+                btnPlay: "Reproducir",
+                btnPause: "Pausar",
+                btnStop: "Detener",
+                btnContinueGallery: "Continue gallery",
+                statusWaiting: "Estado: Modo interactivo activo. Mueve el cursor o toca la imagen.",
+                navigatedTo: "Navegado a",
+                galleryStoppedMsg: "Gallery reel stopped, you can now interactively explore the object. Press 'Continue gallery' to continue with the next example",
+                galleryCompleted: "Gallery reel completed, you can continue exploring with SoniAladin"
+            },
+            ca: {
+                welcomeAudio: "Benvingut a SoniAladin. Explorant l'Atles Celest Aladin a través del so. Mode interactiu actiu per defecte. Mou el cursor o el dit per la pantalla per escoltar objectes a l'instant.",
+                started: "Explorant",
+                readyStatus: "Estat: Llest. Mode interactiu actiu per defecte.",
+                continuing: "Continuant sonificació",
+                starting: "Iniciant SoniAladin",
+                voiceOnStatus: "Control per veu activat. Digues horitzontal, vertical o interactiu i reproduir, pausar o aturar.",
+                voiceOffStatus: "Control per veu desactivat",
+                slowingDown: "Reduint velocitat",
+                defaultSpeed: "Velocitat per defecte",
+                speedingUp: "Augmentant velocitat",
+                minSpeed: "velocitat mínima",
+                maxSpeed: "velocitat màxima",
+                thresholdInc: "Llindar augmentat a",
+                thresholdDec: "Llindar reduït a",
+                zoomIn: "Apropar",
+                zoomOut: "Allunyar",
+                rightExploration: "cap a la dreta",
+                leftExploration: "cap a l'esquerra",
+                downExploration: "cap avall",
+                topExploration: "cap amunt",
+                interactiveActive: "Mode interactiu actiu. Mou el cursor o toca la pantalla.",
+                objectNotFound: "Aquest objecte no s'ha trobat a Simbad",
+                exploringSimbad: "Explorant",
+                inSimbad: "a simbad",
+                oneThird: "Un terç",
+                twoThirds: "Dos terços",
+                finished: "Sonificació acabada",
+                paused: "Sonificació pausada",
+                stopped: "Sonificació aturada",
+                heard: "Escoltat",
+                speedStr: "Velocitat",
+                statusStr: "Estat",
+                switchedToHoriz: "Canviat a mode horitzontal",
+                switchedToVert: "Canviat a mode vertical",
+                switchedToInter: "Canviat a mode interactiu",
+                subtitle: "Explorant l'Atles Celest Aladin a través del so",
+                playAudioBtn: "Reproduir Instruccions d'Àudio",
+                controlsSummary: "Resum de Controls:",
+                ctrlModes: "<strong>Tres Modes:</strong> Horitzontal, Vertical i Interactiu (Per defecte)",
+                ctrlDouble: "<strong>Doble Toque / Clic:</strong> Identificar objecte a SIMBAD",
+                ctrlInteractive: "<strong>Mode Interactiu:</strong> Mou el cursor o toca la pantalla per escoltar objectes",
+                ctrlVoice: "<strong>Control per Veu:</strong> Digues 'iniciar', 'pausar', 'aturar', 'horitzontal', 'vertical' o 'interactiu'",
+                ctrlVoiceUnsupported: "<strong>Control per Veu:</strong> No compatible",
+                ctrlRight: "<strong>Fletxa Dreta:</strong> Iniciar o continuar exploració dreta/avall",
+                ctrlLeft: "<strong>Fletxa Esquerra:</strong> Iniciar o continuar exploració esquerra/amunt",
+                ctrlDown: "<strong>Fletxa Avall:</strong> Pausar o Aturar i Reiniciar",
+                ctrlUp: "<strong>Fletxa Amunt:</strong> Explorar l'objecte a SIMBAD",
+                ctrlZoom: "<strong>Tecles + / -:</strong> Apropar o allunyar ALADIN",
+                ctrlThresh: "<strong>MAJ + (+ / -):</strong> Ajustar llindar",
+                startPrompt: "Fes clic aquí o toca la pantalla per iniciar",
+                targetLabel: "Objectiu: ",
+                targetPlaceholder: "Escriu el nom d'un objecte",
+                btnVoiceOff: "Veu: DESACT.",
+                btnVoiceOn: "Veu: ACTIVA",
+                btnModeHoriz: "Mode: Horitzontal",
+                btnModeVert: "Mode: Vertical",
+                btnModeInter: "Mode: Interactiu",
+                btnPlay: "Reproduir",
+                btnPause: "Pausar",
+                btnStop: "Aturar",
+                btnContinueGallery: "Continue gallery",
+                statusWaiting: "Estat: Mode interactiu actiu. Mou el cursor o toca la imatge.",
+                navigatedTo: "Navegat a",
+                galleryStoppedMsg: "Gallery reel stopped, you can now interactively explore the object. Press 'Continue gallery' to continue with the next example",
+                galleryCompleted: "Gallery reel completed, you can continue exploring with SoniAladin"
+            }
+        };
+
+        let currentLang = 'en'; 
+        const userLang = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
+        if (userLang.startsWith('es')) {
+            currentLang = 'es';
+        } else if (userLang.startsWith('ca')) {
+            currentLang = 'ca';
+        } else if (userLang.startsWith('en')) {
+            currentLang = 'en';
+        }
+
+        function t(key) {
+            return i18n[currentLang][key] || i18n['en'][key];
+        }
+        
+        const SpeechRecognitionNative = window.SpeechRecognition || window.webkitSpeechRecognition;
+        const supportsSpeech = !!SpeechRecognitionNative;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            document.documentElement.lang = currentLang;
+            document.getElementById('ui-subtitle').innerHTML = t('subtitle');
+            document.getElementById('play-audio-btn').innerHTML = t('playAudioBtn');
+            document.getElementById('ui-controlsSummary').innerHTML = t('controlsSummary');
+            
+            if (!supportsSpeech) {
+                document.getElementById('ui-ctrlVoice').innerHTML = t('ctrlVoiceUnsupported');
+                document.getElementById('voice-control-btn').style.display = 'none';
+            } else {
+                document.getElementById('ui-ctrlVoice').innerHTML = t('ctrlVoice');
+            }
+
+            document.getElementById('ui-ctrlModes').innerHTML = t('ctrlModes');
+            document.getElementById('ui-ctrlDouble').innerHTML = t('ctrlDouble');
+            document.getElementById('ui-ctrlInteractive').innerHTML = t('ctrlInteractive');
+            document.getElementById('ui-ctrlRight').innerHTML = t('ctrlRight');
+            document.getElementById('ui-ctrlLeft').innerHTML = t('ctrlLeft');
+            document.getElementById('ui-ctrlDown').innerHTML = t('ctrlDown');
+            document.getElementById('ui-ctrlUp').innerHTML = t('ctrlUp');
+            document.getElementById('ui-ctrlZoom').innerHTML = t('ctrlZoom');
+            document.getElementById('ui-ctrlThresh').innerHTML = t('ctrlThresh');
+            document.getElementById('start-prompt').innerHTML = t('startPrompt');
+            document.getElementById('ui-targetLabel').innerHTML = t('targetLabel');
+            document.getElementById('targetInput').placeholder = t('targetPlaceholder');
+            document.getElementById('voice-control-btn').innerHTML = t('btnVoiceOff');
+            document.getElementById('mode-toggle-btn').innerHTML = t('btnModeInter');
+            document.getElementById('btn-start').innerHTML = t('btnPlay');
+            document.getElementById('btn-pause').innerHTML = t('btnPause');
+            document.getElementById('btn-stop').innerHTML = t('btnStop');
+            document.getElementById('continue-gallery-btn').innerHTML = t('btnContinueGallery');
+            document.getElementById('status').innerHTML = t('statusWaiting');
+            
+            // Keep target input focused continuously
+            setInterval(() => {
+                const targetInputElem = document.getElementById('targetInput');
+                if (!welcomeActive && document.activeElement !== targetInputElem && !['INPUT', 'TEXTAREA', 'BUTTON'].includes(document.activeElement.tagName)) {
+                    targetInputElem.focus();
+                }
+            }, 1000);
+        });
+
+        // --- Gallery Reel Configuration & State ---
+        const galleryItems = [
+            {
+                target: 'NGC 660',
+                aladinTarget: 'NGC 660',
+                voiceMessage: 'NGC 660',
+                mode: 'vertical',
+                zoomSteps: 0,
+                initialDelayMs: 600
+            },
+            {
+                target: 'M 51',
+                aladinTarget: 'M 51',
+                voiceMessage: 'M 51 with its companion galaxy NGC 5195',
+                mode: 'horizontal',
+                zoomSteps: -2,
+                initialDelayMs: 400
+            },
+            {
+                target: 'RA: 06:00:00 DEC: 60:00:00',
+                aladinTarget: '06:00:00 +60:00:00',
+                voiceMessage: 'Star field',
+                mode: 'vertical',
+                zoomSteps: -1,
+                initialDelayMs: 400
+            },
+            {
+                target: 'M 13',
+                aladinTarget: 'M 13',
+                voiceMessage: 'M 13 globular cluster',
+                mode: 'horizontal',
+                zoomSteps: -1,
+                initialDelayMs: 400
+            },
+            {
+                target: 'RA: 16 21 37.76 DEC:+58 53 11.3',
+                aladinTarget: '16 21 37.76 +58 53 11.3',
+                voiceMessage: 'Asteroid trail',
+                mode: 'horizontal',
+                zoomSteps: -8,
+                initialDelayMs: 400
+            },
+            {
+                target: 'M 16',
+                aladinTarget: 'M 16',
+                voiceMessage: 'M 16 Nebula, star forming region',
+                mode: 'horizontal',
+                zoomSteps: -5,
+                initialDelayMs: 400
+            },
+            {
+                target: 'Sirius',
+                aladinTarget: 'Sirius',
+                voiceMessage: 'Sirius saturated object',
+                mode: 'horizontal',
+                zoomSteps: -6,
+                initialDelayMs: 400
+            }
+        ];
+
+        let galleryIndex = 0;
+        let isGalleryActive = false;
+        let isGalleryPausedForInteractive = false;
+        let currentGalleryVoiceMessage = null;
+        let onSonificationCompleteCallback = null;
+        let welcomeDismissTimestamp = 0;
+        let galleryStartTimeout = null;
+        let speechFallbackTimeout = null;
+
+        let aladin;
+        let audioCtx = null;
+        let isSonifying = false;
+        let scanInterval;
+        let speedMultiplier = 0.8; 
+        const BASE_DELAY = 50;     
+        let scanDirection = 1; 
+        let currentPos = 0;
+        let explorationMode = 'interactive';
+        let reverberationNode = null;
+        let downArrowClickCount = 0;
+        let downArrowTimer = null;
+        let selectedFemaleVoice = null;
+        let lastPianoMap = {}; 
+        let lastViolinMap = {}; 
+        let currentTargetName = 'NGC 660';
+        let welcomeActive = true;
+        let recognition = null;
+        let isVoiceControlActive = false;
+        let currentUtterance = null;
+
+        const high_threshold = 100;
+        let low_threshold = 40;
+        const resolution = 4;
+        const scanCooldown = 4; 
+        const BOUNDARY_MARGIN = 12; 
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContext();
+
+                try {
+                    reverberationNode = audioCtx.createConvolver();
+                    const rate = audioCtx.sampleRate;
+                    const length = rate * 1.2;
+                    const impulse = audioCtx.createBuffer(2, length, rate);
+                    const left = impulse.getChannelData(0);
+                    const right = impulse.getChannelData(1);
+
+                    for (let i = 0; i < length; i++) {
+                        const decay = Math.exp(-i / (rate * 0.25));
+                        left[i] = (Math.random() * 2 - 1) * decay;
+                        right[i] = (Math.random() * 2 - 1) * decay;
+                    }
+
+                    reverberationNode.buffer = impulse;
+                    const wetGain = audioCtx.createGain();
+                    wetGain.gain.value = 1.8;
+                    reverberationNode.connect(wetGain);
+                    wetGain.connect(audioCtx.destination);
+                } catch (e) {
+                    console.error("Reverb initialization error:", e);
+                }
+            }
+            
+            if (audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(e => console.warn("AudioContext resume error:", e));
+            }
+        }
+
+        ['touchstart', 'click', 'keydown'].forEach(evt => {
+            window.addEventListener(evt, () => {
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+            }, { passive: true });
+        });
+
+        function loadVoices() {
+            if ('speechSynthesis' in window) {
+                const voices = window.speechSynthesis.getVoices();
+                selectedFemaleVoice = voices.find(v => v.lang.startsWith(currentLang) && 
+                    (v.name.toLowerCase().includes('female') || v.name.toLowerCase().includes('google') || v.name.toLowerCase().includes('natural'))) 
+                    || voices.find(v => v.lang.startsWith(currentLang)) 
+                    || voices[0];
+            }
+        }
+
+        if ('speechSynthesis' in window) {
+            loadVoices();
+            if (window.speechSynthesis.onvoiceschanged !== undefined) {
+                window.speechSynthesis.onvoiceschanged = loadVoices;
+            }
+        }
+
+        function speakMessage(text, onFinishedCallback = null) {
+            if (speechFallbackTimeout) {
+                clearTimeout(speechFallbackTimeout);
+                speechFallbackTimeout = null;
+            }
+
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                
+                let spokenText = text;
+                if (currentLang === 'ca') {
+                    spokenText = spokenText.replace(/\b[mM]\s*(\d+)/g, 'Ema $1');
+                } else if (currentLang === 'es') {
+                    spokenText = spokenText.replace(/\b[mM]\s*(\d+)/g, 'Eme $1');
+                }
+
+                const utterance = new SpeechSynthesisUtterance(spokenText);
+                currentUtterance = utterance; 
+                
+                if (currentLang === 'es') utterance.lang = 'es-ES';
+                else if (currentLang === 'ca') utterance.lang = 'ca-ES';
+                else utterance.lang = 'en-US';
+
+                if (selectedFemaleVoice) {
+                    utterance.voice = selectedFemaleVoice;
+                }
+                utterance.rate = 1.0;
+                utterance.pitch = 1.1; 
+                utterance.volume = 0.5;
+
+                let callbackFired = false;
+                const triggerDone = () => {
+                    if (callbackFired) return;
+                    callbackFired = true;
+                    if (speechFallbackTimeout) {
+                        clearTimeout(speechFallbackTimeout);
+                        speechFallbackTimeout = null;
+                    }
+                    if (currentUtterance === utterance) {
+                        currentUtterance = null;
+                    }
+                    if (typeof onFinishedCallback === 'function') {
+                        onFinishedCallback();
+                    }
+                };
+
+                utterance.onend = triggerDone;
+                utterance.onerror = triggerDone;
+
+                // Fallback timer if speechSynthesis doesn't emit onend reliably
+                const estimatedMs = Math.max(1300, spokenText.length * 80 + 600);
+                speechFallbackTimeout = setTimeout(triggerDone, estimatedMs);
+
+                window.speechSynthesis.speak(utterance);
+            } else if (typeof onFinishedCallback === 'function') {
+                speechFallbackTimeout = setTimeout(onFinishedCallback, 500);
+            }
+        }
+
+        document.getElementById('play-audio-btn').addEventListener('click', () => {
+            initAudio();
+            speakMessage(t('welcomeAudio'));
+        });
+
+        // --- Zoom & Gallery Reel Functions ---
+        function applyZoomSteps(steps) {
+            if (!aladin || !steps) return;
+            let fov = aladin.getFov();
+            let currentFov = Array.isArray(fov) ? fov[0] : (typeof fov === 'number' ? fov : 0.30);
+            if (steps > 0) {
+                for (let i = 0; i < steps; i++) {
+                    currentFov *= 0.75;
+                }
+            } else if (steps < 0) {
+                for (let i = 0; i < Math.abs(steps); i++) {
+                    currentFov *= 1.33;
+                }
+            }
+            aladin.setFoV(currentFov);
+        }
+
+        function finishGalleryReel() {
+            if (galleryStartTimeout) {
+                clearTimeout(galleryStartTimeout);
+                galleryStartTimeout = null;
+            }
+            isGalleryActive = false;
+            isGalleryPausedForInteractive = false;
+            currentGalleryVoiceMessage = null;
+            onSonificationCompleteCallback = null;
+            document.getElementById('continue-gallery-btn').style.display = 'none';
+            setMode('interactive', true);
+            document.getElementById('status').innerText = `${t('statusStr')}: ${t('galleryCompleted')}.`;
+            speakMessage(t('galleryCompleted'));
+        }
+
+        function runGalleryItem(index, delayBeforeStartMs = 400) {
+            if (galleryStartTimeout) {
+                clearTimeout(galleryStartTimeout);
+                galleryStartTimeout = null;
+            }
+
+            if (index < 0 || index >= galleryItems.length) {
+                finishGalleryReel();
+                return;
+            }
+
+            galleryIndex = index;
+            isGalleryActive = true;
+            isGalleryPausedForInteractive = false;
+            document.getElementById('continue-gallery-btn').style.display = 'none';
+
+            const item = galleryItems[galleryIndex];
+            currentTargetName = item.target;
+            currentGalleryVoiceMessage = item.voiceMessage;
+
+            if (aladin) {
+                aladin.setFoV(0.30);
+                aladin.gotoObject(item.aladinTarget);
+                if (item.zoomSteps) {
+                    setTimeout(() => {
+                        if (isGalleryActive && !isGalleryPausedForInteractive && galleryIndex === index) {
+                            applyZoomSteps(item.zoomSteps);
+                        }
+                    }, 150);
+                }
+            }
+
+            setMode(item.mode, true);
+
+            onSonificationCompleteCallback = () => {
+                if (!isGalleryActive || isGalleryPausedForInteractive) return;
+                if (galleryIndex + 1 < galleryItems.length) {
+                    const nextItem = galleryItems[galleryIndex + 1];
+                    runGalleryItem(galleryIndex + 1, nextItem.initialDelayMs || 400);
+                } else {
+                    finishGalleryReel();
+                }
+            };
+
+            document.getElementById('status').innerText = `${t('statusStr')}: ${t('started')} ${item.target} (${item.mode})`;
+
+            galleryStartTimeout = setTimeout(() => {
+                galleryStartTimeout = null;
+                if (!isGalleryActive || isGalleryPausedForInteractive || galleryIndex !== index) return;
+                startSonification(true);
+            }, delayBeforeStartMs);
+        }
+
+        function stopGalleryForInteractive() {
+            if (!isGalleryActive || isGalleryPausedForInteractive) return;
+            if (Date.now() - welcomeDismissTimestamp < 400) return;
+
+            if (galleryStartTimeout) {
+                clearTimeout(galleryStartTimeout);
+                galleryStartTimeout = null;
+            }
+
+            isGalleryPausedForInteractive = true;
+            onSonificationCompleteCallback = null;
+
+            isSonifying = false;
+            if (scanInterval) clearTimeout(scanInterval);
+            currentPos = 0;
+            scanDirection = 1;
+            lastPianoMap = {};
+            lastViolinMap = {};
+
+            setMode('interactive', true);
+
+            const continueBtn = document.getElementById('continue-gallery-btn');
+            continueBtn.innerHTML = t('btnContinueGallery');
+            continueBtn.style.display = 'inline-block';
+
+            document.getElementById('status').innerText = `${t('statusStr')}: ${t('galleryStoppedMsg')}`;
+            speakMessage(t('galleryStoppedMsg'));
+        }
+
+        function continueGalleryReel() {
+            initAudio();
+            const nextIndex = galleryIndex + 1;
+            if (nextIndex < galleryItems.length) {
+                const nextItem = galleryItems[nextIndex];
+                runGalleryItem(nextIndex, nextItem.initialDelayMs || 400);
+            } else {
+                finishGalleryReel();
+            }
+        }
+
+        function dismissWelcomeScreen() {
+            initAudio();
+            welcomeActive = false;
+            welcomeDismissTimestamp = Date.now();
+            document.getElementById('welcome-screen').style.display = 'none';
+            document.getElementById('status').innerText = t('readyStatus');
+            document.getElementById('targetInput').focus();
+
+            const firstItem = galleryItems[0];
+            isGalleryActive = true;
+            galleryIndex = 0;
+            currentTargetName = firstItem.target;
+            currentGalleryVoiceMessage = firstItem.voiceMessage;
+            setMode(firstItem.mode, true);
+
+            // Speak initial object name first, wait for it to finish + small delay before starting exploration
+            speakMessage(firstItem.target, () => {
+                if (isGalleryActive && !welcomeActive && !isGalleryPausedForInteractive) {
+                    runGalleryItem(0, firstItem.initialDelayMs || 600);
+                }
+            });
+        }
+
+        document.getElementById('start-prompt').addEventListener('click', (e) => {
+            if (welcomeActive) {
+                dismissWelcomeScreen();
+                e.preventDefault();
+            }
+        });
+        document.getElementById('start-prompt').addEventListener('touchend', (e) => {
+            if (welcomeActive) {
+                dismissWelcomeScreen();
+                e.preventDefault();
+            }
+        });
+
+        function setMode(newMode, silent = false) {
+            const syncButtonsAndLine = () => {
+                const btn = document.getElementById('mode-toggle-btn');
+                const scanLine = document.getElementById('scan-line');
+                const btnStart = document.getElementById('btn-start');
+                const btnPause = document.getElementById('btn-pause');
+                const btnStop = document.getElementById('btn-stop');
+
+                btnStart.innerHTML = t('btnPlay');
+                btnPause.innerHTML = t('btnPause');
+                btnStop.innerHTML = t('btnStop');
+
+                if (newMode === 'horizontal') {
+                    btn.innerHTML = t('btnModeHoriz');
+                    scanLine.style.width = '2px';
+                    scanLine.style.height = '100vh';
+                    btnStart.style.display = 'inline-block';
+                    btnPause.style.display = 'inline-block';
+                    btnStop.style.display = 'inline-block';
+                } else if (newMode === 'vertical') {
+                    btn.innerHTML = t('btnModeVert');
+                    scanLine.style.width = '100vw';
+                    scanLine.style.height = '2px';
+                    btnStart.style.display = 'inline-block';
+                    btnPause.style.display = 'inline-block';
+                    btnStop.style.display = 'inline-block';
+                } else {
+                    btn.innerHTML = t('btnModeInter');
+                    scanLine.style.display = 'none';
+                    btnStart.style.display = 'none';
+                    btnPause.style.display = 'none';
+                    btnStop.style.display = 'none';
+                }
+            };
+
+            if (explorationMode === newMode) {
+                syncButtonsAndLine();
+                return;
+            }
+
+            explorationMode = newMode;
+            stopAndResetSonification(false);
+            syncButtonsAndLine();
+
+            if (explorationMode === 'horizontal') {
+                if (!silent) speakMessage(t('switchedToHoriz'));
+            } else if (explorationMode === 'vertical') {
+                if (!silent) speakMessage(t('switchedToVert'));
+            } else if (explorationMode === 'interactive') {
+                if (!silent) speakMessage(t('switchedToInter'));
+                document.getElementById('status').innerText = `${t('statusStr')}: ${t('interactiveActive')}`;
+            }
+            document.getElementById('targetInput').focus();
+        }
+
+        function toggleMode() {
+            initAudio();
+            if (galleryStartTimeout) {
+                clearTimeout(galleryStartTimeout);
+                galleryStartTimeout = null;
+            }
+            isGalleryActive = false;
+            isGalleryPausedForInteractive = false;
+            currentGalleryVoiceMessage = null;
+            onSonificationCompleteCallback = null;
+            document.getElementById('continue-gallery-btn').style.display = 'none';
+
+            if (explorationMode === 'horizontal') {
+                setMode('vertical');
+            } else if (explorationMode === 'vertical') {
+                setMode('interactive');
+            } else {
+                setMode('horizontal');
+            }
+        }
+
+        function handleTouchStart() {
+            initAudio();
+            startSonification();
+        }
+
+        function toggleVoiceControl() {
+            initAudio();
+            if (!supportsSpeech) {
+                alert("Speech recognition is not supported in this browser.");
+                return;
+            }
+
+            const btn = document.getElementById('voice-control-btn');
+
+            if (!isVoiceControlActive) {
+                try {
+                    recognition = new SpeechRecognitionNative();
+                    recognition.continuous = true;
+                    recognition.interimResults = false;
+                    
+                    if (currentLang === 'es') recognition.lang = 'es-ES';
+                    else if (currentLang === 'ca') recognition.lang = 'ca-ES';
+                    else recognition.lang = 'en-US';
+
+                    recognition.onresult = (event) => {
+                        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+                        
+                        const lastResult = event.results[event.results.length - 1];
+                        const command = lastResult[0].transcript.trim().toLowerCase();
+                        document.getElementById('status').innerText = `${t('heard')}: "${command}"`;
+
+                        let isStart = command.includes('start') || command.includes('play') || command.includes('iniciar') || command.includes('reproducir') || command.includes('reproduir');
+                        let isPause = command.includes('pause') || command.includes('pausar');
+                        let isStop = command.includes('stop') || command.includes('reset') || command.includes('detener') || command.includes('aturar') || command.includes('reiniciar');
+                        let isHoriz = command.includes('horizontal') || command.includes('horitzontal');
+                        let isVert = command.includes('vertical');
+                        let isInter = command.includes('interactive') || command.includes('interactivo') || command.includes('interactiu');
+
+                        if (isHoriz) {
+                            setMode('horizontal');
+                        } else if (isVert) {
+                            setMode('vertical');
+                        } else if (isInter) {
+                            setMode('interactive');
+                        } else if (isStart) {
+                            handleTouchStart();
+                        } else if (isPause) {
+                            pauseSonification();
+                        } else if (isStop) {
+                            stopAndResetSonification(true);
+                        }
+                    };
+
+                    recognition.onerror = (event) => {
+                        console.error("Speech recognition error:", event.error);
+                    };
+
+                    recognition.onend = () => {
+                        if (isVoiceControlActive && recognition) {
+                            try {
+                                recognition.start();
+                            } catch (e) {
+                                console.warn("Recognition restart handled:", e);
+                            }
+                        }
+                    };
+
+                    recognition.start();
+                    isVoiceControlActive = true;
+                    btn.classList.add('active');
+                    btn.textContent = t('btnVoiceOn');
+                    speakMessage(t('voiceOnStatus'));
+                } catch(e) {
+                    console.error("Failed to start speech recognition", e);
+                    isVoiceControlActive = false;
+                    btn.classList.remove('active');
+                    btn.textContent = t('btnVoiceOff');
+                }
+            } else {
+                isVoiceControlActive = false;
+                if (recognition) {
+                    try { recognition.stop(); } catch(e) {}
+                    recognition = null;
+                }
+                btn.classList.remove('active');
+                btn.textContent = t('btnVoiceOff');
+                speakMessage(t('voiceOffStatus'));
+            }
+            document.getElementById('targetInput').focus();
+        }
+
+        function playTone(freq, type = 'piano', duration = 0.1, pan = 0, brightness = 255) {
+            initAudio();
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                let masterGain = audioCtx.createGain();
+                let volScale = Math.max(0, Math.min(1, brightness / 255));
+                
+                let panner = null;
+                if (audioCtx.createStereoPanner) {
+                    panner = audioCtx.createStereoPanner();
+                    panner.pan.setValueAtTime(Math.max(-1, Math.min(1, pan)), now);
+                    masterGain.connect(panner);
+                    panner.connect(audioCtx.destination);
+                    if (reverberationNode) panner.connect(reverberationNode);
+                } else {
+                    masterGain.connect(audioCtx.destination);
+                    if (reverberationNode) masterGain.connect(reverberationNode);
+                }
+
+                if (type === 'piano') {
+                    masterGain.gain.setValueAtTime(0, now);
+                    masterGain.gain.linearRampToValueAtTime(0.15 * volScale, now + 0.005);
+                    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 3.5);
+
+                    let filter = audioCtx.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(freq * 5, now);
+                    filter.frequency.exponentialRampToValueAtTime(freq, now + duration * 2.0);
+                    filter.connect(masterGain);
+
+                    [1, 2, 3, 4].forEach((harmonic, index) => {
+                        let osc = audioCtx.createOscillator();
+                        let harmonicGain = audioCtx.createGain();
+                        osc.type = index === 0 ? 'triangle' : 'sine';
+                        let freqMultiplier = harmonic + (harmonic * harmonic * 0.0002);
+                        osc.frequency.setValueAtTime(freq * freqMultiplier, now);
+                        harmonicGain.gain.setValueAtTime((1 / Math.pow(index + 1, 1.4)), now);
+                        osc.connect(harmonicGain);
+                        harmonicGain.connect(filter);
+                        osc.start(now);
+                        osc.stop(now + duration * 3.5);
+                    });
+
+                } else if (type === 'violin') {
+                    masterGain.gain.setValueAtTime(0, now);
+                    masterGain.gain.linearRampToValueAtTime(0.08 * volScale, now + 0.08); 
+                    masterGain.gain.exponentialRampToValueAtTime(0.0001, now + duration * 2.5);
+
+                    let filter = audioCtx.createBiquadFilter();
+                    filter.type = 'bandpass';
+                    filter.frequency.setValueAtTime(freq * 1.5, now);
+                    filter.Q.value = 1.2;
+                    filter.connect(masterGain);
+
+                    let osc = audioCtx.createOscillator();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(freq, now);
+
+                    let vibrato = audioCtx.createOscillator();
+                    let vibratoGain = audioCtx.createGain();
+                    vibrato.frequency.setValueAtTime(5.5, now);
+                    vibratoGain.gain.setValueAtTime(0, now); 
+                    vibratoGain.gain.linearRampToValueAtTime(freq * 0.015, now + 0.15); 
+
+                    vibrato.connect(vibratoGain);
+                    vibratoGain.connect(osc.frequency);
+                    osc.connect(filter);
+                    
+                    let dryGain = audioCtx.createGain();
+                    dryGain.gain.value = 0.6;
+                    osc.connect(dryGain);
+                    dryGain.connect(masterGain);
+
+                    vibrato.start(now);
+                    osc.start(now);
+                    vibrato.stop(now + duration * 2.5);
+                    osc.stop(now + duration * 2.5);
+                }
+            } catch (e) {
+                console.error("Audio error:", e);
+            }
+        }
+
+        if (typeof A !== 'undefined') {
+            A.init.then(() => {
+                aladin = A.aladin('#aladin-lite-div', {
+                    target: currentTargetName, 
+                    fov: 0.30, 
+                    survey: 'P/DSS2/color'
+                });
+            });
+        } else {
+            document.getElementById('status').innerText = "Error: Aladin script failed to load from CDN.";
+        }
+
+        const targetInput = document.getElementById('targetInput');
+
+        let lastMoveTime = 0;
+        const MOVE_THROTTLE = 45;
+
+        function handleInteractiveMove(clientX, clientY) {
+            if (explorationMode !== 'interactive' || welcomeActive) return;
+            
+            const now = Date.now();
+            if (now - lastMoveTime < MOVE_THROTTLE) return;
+            lastMoveTime = now;
+
+            initAudio();
+
+            const container = document.getElementById('map-container');
+            const rect = container.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            const height = container.clientHeight || window.innerHeight;
+            const width = container.clientWidth || window.innerWidth;
+
+            let baseLayer = aladin ? aladin.getBaseImageLayer() : null;
+            let brightness = 0;
+            
+            if (baseLayer && typeof baseLayer.readPixel === 'function') {
+                let pix = baseLayer.readPixel(x, y); 
+                if (pix !== null && pix !== undefined) {
+                    brightness = Array.isArray(pix) ? (0.299 * pix[0] + 0.587 * pix[1] + 0.114 * pix[2]) : Number(pix);
+                }
+            } 
+
+            if (brightness === 0) {
+                brightness = (Math.sin(y / 30) + 1) * 35 + (Math.random() * 20);
+            }
+
+            if (brightness > low_threshold) {
+                let positionalFreq = 150 + ((height - y) / height) * 1050;
+                let panValue = (x / width) * 2 - 1;
+                let type = brightness >= high_threshold ? 'piano' : 'violin';
+                playTone(positionalFreq, type, 0.08, panValue, brightness);
+            }
+        }
+
+        const mapContainer = document.getElementById('map-container');
+
+        mapContainer.addEventListener('click', (e) => {
+            if (isGalleryActive && !isGalleryPausedForInteractive && !welcomeActive) {
+                if (!e.target.closest('#continue-gallery-btn')) {
+                    stopGalleryForInteractive();
+                }
+            }
+        });
+        
+        mapContainer.addEventListener('mousemove', (e) => {
+            handleInteractiveMove(e.clientX, e.clientY);
+        });
+
+        mapContainer.addEventListener('touchmove', (e) => {
+            if (e.touches && e.touches.length > 0) {
+                handleInteractiveMove(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: true });
+
+        mapContainer.addEventListener('touchstart', (e) => {
+            if (e.touches && e.touches.length > 0) {
+                handleInteractiveMove(e.touches[0].clientX, e.touches[0].clientY);
+            }
+        }, { passive: true });
+
+        function handleObjectIdentification(clientX, clientY) {
+            if (welcomeActive || !aladin) return;
+            initAudio();
+
+            const container = document.getElementById('map-container');
+            const rect = container.getBoundingClientRect();
+            const x = clientX - rect.left;
+            const y = clientY - rect.top;
+
+            let raDec = aladin.pix2world(x, y);
+            if (!raDec) return;
+
+            A.catalogFromSimbad({ ra: raDec[0], dec: raDec[1] }, 0.01, {}, (catalog) => {
+                let sources = catalog ? catalog.getSources() : [];
+                if (sources && sources.length > 0) {
+                    let src = sources[0];
+                    let objName = (src.data && (src.data.main_id || src.data.ID)) || src.name || src.popupTitle;
+                    if (!objName && src.data) {
+                        for (let key in src.data) {
+                            if (typeof src.data[key] === 'string' && src.data[key].trim().length > 0) {
+                                objName = src.data[key];
+                                break;
+                            }
+                        }
+                    }
+                    if (!objName) objName = raDec[0].toFixed(4) + " " + raDec[1].toFixed(4);
+                    currentTargetName = objName;
+                    speakMessage(objName);
+                    document.getElementById('status').innerText = `${t('statusStr')}: Identified ${objName} (SIMBAD)`;
+                } else {
+                    speakMessage(t('objectNotFound'));
+                    document.getElementById('status').innerText = `${t('statusStr')}: ${t('objectNotFound')}`;
+                }
+            }, () => {
+                speakMessage(t('objectNotFound'));
+                document.getElementById('status').innerText = `${t('statusStr')}: ${t('objectNotFound')}`;
+            });
+            document.getElementById('targetInput').focus();
+        }
+
+        mapContainer.addEventListener('dblclick', (e) => {
+            handleObjectIdentification(e.clientX, e.clientY);
+        });
+
+        let lastTapTime = 0;
+        mapContainer.addEventListener('touchend', (e) => {
+            const currentTime = new Date().getTime();
+            const tapLength = currentTime - lastTapTime;
+            if (tapLength < 300 && tapLength > 0 && e.changedTouches && e.changedTouches.length > 0) {
+                handleObjectIdentification(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+                e.preventDefault();
+            }
+            lastTapTime = currentTime;
+        }, { passive: false });
+
+        document.addEventListener('keydown', (e) => {
+            initAudio();
+            if (welcomeActive) {
+                if (e.key === ' ' || e.code === 'Space') {
+                    dismissWelcomeScreen();
+                    e.preventDefault();
+                }
+                return; 
+            }
+
+            if (e.shiftKey && (e.key === 'Control' || e.ctrlKey)) {
+                speedMultiplier *= 1.25;
+                if (speedMultiplier >= 100) {
+                    speedMultiplier = 100;
+                    speakMessage(t('minSpeed'));
+                } else {
+                    speakMessage(t('slowingDown'));
+                }
+                e.preventDefault();
+            } else if (e.shiftKey && (e.key === 'Alt' || e.key === 'Option' || e.altKey)) {
+                speedMultiplier = 1.0; 
+                speakMessage(t('defaultSpeed'));
+                e.preventDefault();
+            } else if (e.shiftKey && (e.key === 'Meta' || e.metaKey)) {
+                const minMultiplier = 16 / BASE_DELAY; 
+                speedMultiplier *= 0.75;
+                if (speedMultiplier <= minMultiplier) {
+                    speedMultiplier = minMultiplier;
+                    speakMessage(t('maxSpeed'));
+                } else {
+                    speakMessage(t('speedingUp'));
+                }
+                e.preventDefault();
+            } else if (e.shiftKey && (e.key === '+' || e.key === '*' || e.key === 'Add')) {
+                low_threshold = Math.min(high_threshold, low_threshold + 5);
+                speakMessage(`${t('thresholdInc')} ${low_threshold}`);
+                e.preventDefault();
+            } else if (e.shiftKey && (e.key === '-' || e.key === '_' || e.key === 'Subtract')) {
+                low_threshold = Math.max(0, low_threshold - 5);
+                speakMessage(`${t('thresholdDec')} ${low_threshold}`);
+                e.preventDefault();
+            } else if (e.key === '+' || e.key === '*' || e.key === 'Add') {
+                if (aladin) {
+                    let fov = aladin.getFov();
+                    let currentFov = Array.isArray(fov) ? fov[0] : (typeof fov === 'number' ? fov : 0.5);
+                    aladin.setFoV(currentFov * 0.75);
+                    speakMessage(t('zoomIn'));
+                }
+                e.preventDefault();
+            } else if (e.key === '-' || e.key === '_' || e.key === 'Subtract') {
+                if (aladin) {
+                    let fov = aladin.getFov();
+                    let currentFov = Array.isArray(fov) ? fov[0] : (typeof fov === 'number' ? fov : 0.5);
+                    aladin.setFoV(currentFov * 1.33);
+                    speakMessage(t('zoomOut'));
+                }
+                e.preventDefault();
+            } else if (e.key === 'ArrowDown') {
+                downArrowClickCount++;
+                if (downArrowClickCount === 1) {
+                    downArrowTimer = setTimeout(() => {
+                        if (downArrowClickCount === 1) pauseSonification();
+                        downArrowClickCount = 0;
+                    }, 300); 
+                } else if (downArrowClickCount === 2) {
+                    clearTimeout(downArrowTimer);
+                    stopAndResetSonification(true);
+                    downArrowClickCount = 0;
+                }
+                e.preventDefault();
+            } else if (e.key === 'ArrowUp') {
+                let simbadUrl = `https://simbad.u-strasbg.fr/simbad/sim-id?Ident=${encodeURIComponent(currentTargetName)}`;
+                window.open(simbadUrl, '_blank');
+                speakMessage(`${t('exploringSimbad')} ${currentTargetName} ${t('inSimbad')}`);
+                e.preventDefault();
+            } else if (e.key === 'ArrowLeft') {
+                scanDirection = -1;
+                lastPianoMap = {};
+                lastViolinMap = {};
+                if (isSonifying && explorationMode !== 'interactive') {
+                    let txt = explorationMode === 'horizontal' ? t('leftExploration') : t('topExploration');
+                    speakMessage(txt);
+                } else if (explorationMode !== 'interactive') {
+                    startSonification();
+                }
+                e.preventDefault();
+            } else if (e.key === 'ArrowRight') {
+                scanDirection = 1;
+                lastPianoMap = {};
+                lastViolinMap = {};
+                if (isSonifying && explorationMode !== 'interactive') {
+                    let txt = explorationMode === 'horizontal' ? t('rightExploration') : t('downExploration');
+                    speakMessage(txt);
+                } else if (explorationMode !== 'interactive') {
+                    startSonification();
+                }
+                e.preventDefault();
+            } else if (e.key === 'Enter' && document.activeElement === targetInput) {
+                const targetName = targetInput.value.trim();
+                if (targetName && aladin) {
+                    if (galleryStartTimeout) {
+                        clearTimeout(galleryStartTimeout);
+                        galleryStartTimeout = null;
+                    }
+                    isGalleryActive = false;
+                    isGalleryPausedForInteractive = false;
+                    currentGalleryVoiceMessage = null;
+                    onSonificationCompleteCallback = null;
+                    document.getElementById('continue-gallery-btn').style.display = 'none';
+                    currentTargetName = targetName;
+                    aladin.gotoObject(targetName);
+                    stopAndResetSonification(false);
+                    speakMessage(targetName);
+                    document.getElementById('status').innerText = `${t('statusStr')}: ${t('navigatedTo')} ${targetName}.`;
+                    targetInput.value = ''; 
+                }
+                e.preventDefault();
+            }
+            document.getElementById('targetInput').focus();
+        });
+
+        function startSonification(fromGallery = false) {
+            if (explorationMode === 'interactive') {
+                speakMessage(t('interactiveActive'));
+                document.getElementById('status').innerText = `${t('statusStr')}: ${t('interactiveActive')}`;
+                return;
+            }
+
+            if (isSonifying) return;
+            
+            const container = document.getElementById('map-container');
+            const height = container.clientHeight || window.innerHeight;
+            const width = container.clientWidth || window.innerWidth;
+            
+            const maxVal = explorationMode === 'horizontal' ? width : height;
+            const minBound = BOUNDARY_MARGIN;
+            const maxBound = Math.floor((maxVal - BOUNDARY_MARGIN) / resolution) * resolution;
+
+            let isResuming = (currentPos >= minBound && currentPos <= maxBound);
+
+            if (!isResuming) {
+                currentPos = scanDirection === 1 ? minBound : maxBound;
+                lastPianoMap = {}; 
+                lastViolinMap = {};
+            }
+
+            initAudio();
+
+            let dirText = "";
+            if (explorationMode === 'horizontal') {
+                dirText = scanDirection === 1 ? t('rightExploration') : t('leftExploration');
+            } else {
+                dirText = scanDirection === 1 ? t('downExploration') : t('topExploration');
+            }
+
+            const spokenLabel = (fromGallery && currentGalleryVoiceMessage)
+                ? currentGalleryVoiceMessage
+                : currentTargetName;
+
+            const beginScanning = () => {
+                if (fromGallery && (!isGalleryActive || isGalleryPausedForInteractive)) return;
+                if (isSonifying) return;
+                isSonifying = true;
+                const scanLine = document.getElementById('scan-line');
+                scanLine.style.display = 'block';
+
+                const oneThirdMark = Math.floor(maxVal / 3);
+                const twoThirdMark = Math.floor((maxVal * 2) / 3);
+
+                function runScanStep() {
+                    if (!isSonifying) return;
+                    let actualDelay = Math.max(16, BASE_DELAY * speedMultiplier);
+
+                    if (currentPos > maxBound || currentPos < minBound) {
+                        const cb = onSonificationCompleteCallback;
+                        stopAndResetSonification(false);
+                        speakMessage(t('finished'), () => {
+                            if (typeof cb === 'function') {
+                                cb();
+                            }
+                        });
+                        return;
+                    }
+
+                    let processPos = currentPos; 
+                    if (explorationMode === 'horizontal') {
+                        scanLine.style.left = processPos + 'px';
+                    } else {
+                        scanLine.style.top = processPos + 'px';
+                    }
+
+                    let nextPos = processPos + (scanDirection * resolution);
+                    if (scanDirection === 1) {
+                        if (processPos < oneThirdMark && nextPos >= oneThirdMark) speakMessage(t('oneThird'));
+                        if (processPos < twoThirdMark && nextPos >= twoThirdMark) speakMessage(t('twoThirds'));
+                    } else {
+                        if (processPos > twoThirdMark && nextPos <= twoThirdMark) speakMessage(t('twoThirds'));
+                        if (processPos > oneThirdMark && nextPos <= oneThirdMark) speakMessage(t('oneThird'));
+                    }
+
+                    let baseLayer = aladin ? aladin.getBaseImageLayer() : null;
+                    let potentialNotes = [];
+                    let crossMin = BOUNDARY_MARGIN;
+                    let crossMax = explorationMode === 'horizontal' ? height - BOUNDARY_MARGIN : width - BOUNDARY_MARGIN;
+
+                    for (let c = crossMin; c < crossMax; c += resolution) {
+                        let brightness = 0;
+                        let x = explorationMode === 'horizontal' ? processPos : c;
+                        let y = explorationMode === 'horizontal' ? c : processPos;
+                        
+                        if (baseLayer && typeof baseLayer.readPixel === 'function') {
+                            let pix = baseLayer.readPixel(x, y); 
+                            if (pix !== null && pix !== undefined) {
+                                brightness = Array.isArray(pix) ? (0.299 * pix[0] + 0.587 * pix[1] + 0.114 * pix[2]) : Number(pix);
+                            }
+                        } 
+
+                        if (brightness === 0) {
+                            brightness = (Math.sin(c / 30) + 1) * 35 + (Math.random() * 20);
+                        }
+
+                        let positionalFreq = explorationMode === 'horizontal' ? (150 + ((height - y) / height) * 1050) : (150 + (x / width) * 1050);
+                        let panValue = (x / width) * 2 - 1;
+                        let bucket = Math.floor(c / 12); 
+
+                        if (brightness >= high_threshold) {
+                            let lastTracked = lastPianoMap[bucket] !== undefined ? lastPianoMap[bucket] : -999;
+                            if (Math.abs(processPos - lastTracked) > scanCooldown) {
+                                potentialNotes.push({ type: 'piano', bucket, positionalFreq, panValue, brightness });
+                            }
+                        } else if (brightness > low_threshold && brightness < high_threshold) {
+                            let lastTracked = lastViolinMap[bucket] !== undefined ? lastViolinMap[bucket] : -999;
+                            if (Math.abs(processPos - lastTracked) > scanCooldown) {
+                                potentialNotes.push({ type: 'violin', bucket, positionalFreq, panValue, brightness });
+                            }
+                        }
+                    }
+
+                    const MAX_POLYPHONY_PER_STEP = 12; 
+                    if (potentialNotes.length > 0) {
+                        let stepSize = Math.max(1, potentialNotes.length / MAX_POLYPHONY_PER_STEP);
+                        let limit = Math.min(potentialNotes.length, MAX_POLYPHONY_PER_STEP);
+
+                        for (let i = 0; i < limit; i++) {
+                            let note = potentialNotes[Math.floor(i * stepSize)];
+                            playTone(note.positionalFreq, note.type, 0.08, note.panValue, note.brightness);
+                            if (note.type === 'piano') lastPianoMap[note.bucket] = processPos; 
+                            else lastViolinMap[note.bucket] = processPos;
+                        }
+                    }
+
+                    currentPos = nextPos;
+                    scanInterval = setTimeout(runScanStep, actualDelay);
+                }
+                runScanStep();
+            };
+
+            if (isResuming && currentPos > minBound && currentPos < maxBound) {
+                speakMessage(`${t('continuing')}, ${dirText}`, () => {
+                    setTimeout(beginScanning, 250);
+                });
+            } else {
+                speakMessage(`${t('started')} ${spokenLabel}, ${dirText}`, () => {
+                    setTimeout(beginScanning, 250);
+                });
+            }
+            document.getElementById('targetInput').focus();
+        }
+
+        function pauseSonification() {
+            isSonifying = false;
+            if (scanInterval) clearTimeout(scanInterval);
+            speakMessage(t('paused'));
+            document.getElementById('status').innerText = `${t('statusStr')}: ${t('paused')}.`;
+            document.getElementById('targetInput').focus();
+        }
+
+        function stopAndResetSonification(speakStopped = true) {
+            isSonifying = false;
+            if (scanInterval) clearTimeout(scanInterval);
+            currentPos = 0; 
+            scanDirection = 1;
+            lastPianoMap = {};
+            lastViolinMap = {};
+            const scanLine = document.getElementById('scan-line');
+            if (scanLine && explorationMode !== 'interactive') {
+                scanLine.style.display = 'none';
+                scanLine.style.left = '0px';
+                scanLine.style.top = '0px';
+            }
+            if (speakStopped) speakMessage(t('stopped'));
+            document.getElementById('status').innerText = `${t('statusStr')}: ${t('stopped')}.`;
+            document.getElementById('targetInput').focus();
+        }
+    </script>
+</body>
+</html>
